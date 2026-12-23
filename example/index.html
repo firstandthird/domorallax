@@ -2,12 +2,26 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Parallax</title>
-  <link rel="stylesheet" href="http://clientkit.io/clientkit.css">
   <style>
     body {
-      min-height: 3000px;
+      margin: 0;
+      font: 1.25rem system-ui, sans-serif;
+      text-align: center;
+    }
+
+    .bg-image {
+      height: 100%;
+      background: repeating-linear-gradient(35deg, #153050, #176a78 120px, #153050 240px);
+    }
+
+    p {
+      padding: 3rem 1rem;
+    }
+
+    h1 {
+      color: white;
     }
 
     .parallax {
@@ -36,46 +50,46 @@
 <body>
   <section class="parallax">
     <div class="parallax-wrapper" data-module="Domorallax">
-      <div class="bg-image" style="background-image: url(http://www.resplashed.com/img/3807f0d166a0.jpg)"></div>
+      <div class="bg-image"></div>
     </div>
     <div class="container">
-      <h1 class="heading-1 heading--light">Domorallax</h1>
+      <h1>Domorallax</h1>
     </div>
   </section>
 
-  <section class="padding-yaxis-lg">
+  <section>
     <div class="container">
-      <p class="heading-3 text-center">Smooth parallax scrolling using Domodule</p>
+      <p>Smooth parallax scrolling using Domodule</p>
     </div>
   </section>
 
   <section class="parallax">
     <div class="parallax-wrapper" data-module="Domorallax">
-      <div class="bg-image" style="background-image: url(http://www.resplashed.com/img/5a4f59265cc0.jpg)"></div>
+      <div class="bg-image"></div>
     </div>
   </section>
 
-  <section class="padding-yaxis-lg">
+  <section>
     <div class="container">
-      <p class="heading-3 text-center">Configurable speed</p>
+      <p>Configurable speed</p>
     </div>
   </section>
 
   <section class="parallax">
     <div class="parallax-wrapper" data-module="Domorallax" data-module-speed="0.2">
-      <div class="bg-image" style="background-image: url(http://www.resplashed.com/img/4e009c52f26d.jpg)"></div>
+      <div class="bg-image"></div>
     </div>
   </section>
 
   <section class="parallax">
     <div class="parallax-wrapper" data-module="Domorallax" data-module-speed="-0.5">
-      <div class="bg-image" style="background-image: url(http://www.resplashed.com/img/45b5efdfcf4a.jpg)"></div>
+      <div class="bg-image"></div>
     </div>
   </section>
 
   <section class="parallax">
     <div class="parallax-wrapper" data-module="Domorallax" data-module-speed="1.4">
-      <div class="bg-image" style="background-image: url(http://www.resplashed.com/img/8e1bfa626121.jpg)"></div>
+      <div class="bg-image"></div>
     </div>
   </section>
 
