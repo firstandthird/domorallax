@@ -153,7 +153,7 @@ class Domorallax extends Domodule {
     const rect = this.el.getBoundingClientRect();
     const elHeight = rect.height;
     const speed = this.options.speed;
-    let scrollDist = 0;
+    let scrollDist;
     let height = elHeight;
 
     if (speed < 0) {
