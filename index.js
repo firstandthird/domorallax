@@ -1,57 +1,63 @@
-import { prefixedTransform, on, ready, find, styles } from 'domassist';
+import { on, ready, find, styles } from 'domassist';
 import Domodule from 'domodule';
 
-const rAF = window.requestAnimationFrame ||
-  window.webkitRequestAnimationFrame ||
-  window.mozRequestAnimationFrame ||
-  window.msRequestAnimationFrame ||
-  window.oRequestAnimationFrame ||
-  (callback => setTimeout(callback, 1000 / 60));
-const transformProp = prefixedTransform();
-const wSizes = {};
-const oldWSizes = {};
-const instances = [];
+const instances = new Map();
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const supportsClipPath = window.CSS && CSS.supports('clip-path', 'inset(0)');
 
-function updateWSizes() {
-  wSizes.width = window.innerWidth || document.documentElement.clientWidth;
-  wSizes.height = window.innerHeight || document.documentElement.clientHeight;
+const visibilityObserver = window.IntersectionObserver && new IntersectionObserver(entries => {
+  entries.forEach(({ target, isIntersecting }) => {
+    const instance = instances.get(target);
+    instance.visible = isIntersecting;
+    if (isIntersecting) {
+      instance.onScroll();
+    }
+  });
+});
+
+const sizeObserver = window.ResizeObserver && new ResizeObserver(entries => {
+  entries.forEach(({ target }) => instances.get(target).onResize());
+});
+
+function refresh() {
+  instances.forEach(instance => instance.onResize());
 }
 
-// rAF Loop
-function animate() {
-  if (!instances.length) {
+let scrollPending = false;
+on(window, 'scroll', () => {
+  if (scrollPending || reducedMotion.matches) {
     return;
   }
 
-  wSizes.y = window.pageYOffset || (document.documentElement || document.body.parentNode || document.body).scrollTop;
-
-  const isResized = oldWSizes.width !== wSizes.width ||
-    oldWSizes.height !== wSizes.height;
-  const isScrolled = isResized || oldWSizes.y !== wSizes.y;
-
-  if (isResized || isScrolled) {
+  scrollPending = true;
+  window.requestAnimationFrame(() => {
+    scrollPending = false;
     instances.forEach(instance => {
-      if (isResized) {
-        instance.onResize();
-      }
-
-      if (isScrolled) {
+      if (!visibilityObserver || instance.visible) {
         instance.onScroll();
       }
     });
-  }
+  });
+}, { passive: true });
 
-  oldWSizes.width = wSizes.width;
-  oldWSizes.height = wSizes.height;
-  oldWSizes.y = wSizes.y;
-
-  rAF(animate);
+on(window, 'resize', refresh);
+on(window, 'orientationchange', refresh);
+on(window, 'load', refresh);
+if (reducedMotion.addEventListener) {
+  reducedMotion.addEventListener('change', refresh);
+} else {
+  reducedMotion.addListener(refresh);
 }
 
-updateWSizes();
-on(window, 'resize', updateWSizes);
-on(window, 'orientationchange', updateWSizes);
-on(window, 'load', updateWSizes);
+// Restore only the properties we control, leaving other inline edits intact.
+function saveStyles({ style }, properties) {
+  const saved = properties.map(name => [
+    name, style.getPropertyValue(name), style.getPropertyPriority(name)
+  ]);
+  return () => saved.forEach(([name, value, priority]) => {
+    style.setProperty(name, value, priority);
+  });
+}
 
 class Domorallax extends Domodule {
   get defaults() {
@@ -63,116 +69,85 @@ class Domorallax extends Domodule {
 
   postInit() {
     this.options.speed = Math.min(2, Math.max(-1, parseFloat(this.options.speed)));
-    // For now let's keep this simple
     this.image = this.el.children[0];
-
-    this.checkEnabled();
+    this.media = this.options.on && window.matchMedia(this.options.on);
+    this.onResize();
   }
 
-  checkEnabled() {
-    let enabled = true;
-
-    if (this.options.on) {
-      enabled = window.matchMedia(this.options.on).matches;
-    }
-
-    if (this.enabled !== enabled) {
-      if (enabled) {
-        this.checkParents();
-      } else {
-        // Wipe everything
-        this.el.style[transformProp] = '';
-        this.image.removeAttribute('style');
+  onResize() {
+    const enabled = !reducedMotion.matches && (!this.media || this.media.matches);
+    if (!enabled) {
+      if (this.enabled) {
+        this.restoreContainer();
+        this.restoreImage();
+        this.enabled = false;
       }
-    }
-
-    if (enabled) {
-      this.calculate();
-      this.clip();
-      this.onScroll(true);
-    }
-
-    this.enabled = enabled;
-  }
-
-  checkParents() {
-    let parentWithTransform = 0;
-    let parent = this.el;
-
-    while (parent !== null && parent !== document && parentWithTransform === 0) {
-      const style = window.getComputedStyle(parent);
-      const parentTransform = style.getPropertyValue('-webkit-transform') ||
-        style.getPropertyValue('transform');
-
-      if (parentTransform && parentTransform !== 'none') {
-        parentWithTransform = 1;
-
-        // Add transform on container if there is parent with transform
-        this.el.style[transformProp] = 'translateX(0) translateY(0)';
-      }
-
-      parent = parent.parentNode;
-    }
-
-    if (parentWithTransform) {
-      this.options.position = 'absolute';
-    }
-  }
-
-  clip() {
-    if (this.options.position !== 'fixed') {
       return;
     }
 
-    const rect = this.el.getBoundingClientRect();
-    const { width, height } = rect;
-
-    if (!this.clipStyles) {
-      this.clipStyles = document.createElement('style');
-      this.clipStyles.setAttribute('type', 'text/css');
-      this.clipStyles.setAttribute('id', `domorallax-clip-${this.id}`);
-      const head = document.head || document.getElementsByTagName('head')[0];
-      head.appendChild(this.clipStyles);
+    if (!this.enabled) {
+      this.restoreImage = saveStyles(this.image, [
+        'height', 'margin-top', 'left', 'width', 'top', 'pointer-events',
+        'overflow', 'position', 'will-change', 'transform'
+      ]);
+      this.position = this.options.position;
+      this.restoreContainer = this.prepareContainer();
+      this.enabled = true;
     }
 
-    const content = [
-      `[data-module-uid="${this.id}"] {`,
-      `   clip: rect(0 ${width}px ${height}px 0);`,
-      `   clip: rect(0, ${width}px, ${height}px, 0);`,
-      '}',
-    ].join('\n');
+    this.calculate();
+    this.onScroll();
+  }
 
-    if (this.clipStyles.styleSheet) {
-      this.clipStyles.styleSheet.cssText = content;
-    } else {
-      this.clipStyles.innerHTML = content;
+  prepareContainer() {
+    // A transformed ancestor creates a containing block for fixed descendants.
+    for (let parent = this.el; parent; parent = parent.parentElement) {
+      if (window.getComputedStyle(parent).transform !== 'none') {
+        this.position = 'absolute';
+        const restore = saveStyles(this.el, ['transform']);
+        this.el.style.transform = 'translateX(0) translateY(0)';
+        return restore;
+      }
     }
+
+    if (this.position === 'fixed' && supportsClipPath) {
+      const restore = saveStyles(this.el, ['clip-path']);
+      this.el.style.clipPath = 'inset(0)';
+      return restore;
+    }
+
+    return saveStyles(this.el, this.position === 'fixed' ? ['clip'] : []);
   }
 
   calculate() {
     const rect = this.el.getBoundingClientRect();
+    const viewportHeight = window.innerHeight;
     const elHeight = rect.height;
+    if (this.position === 'fixed' && !supportsClipPath) {
+      this.el.style.clip = `rect(0, ${rect.width}px, ${rect.height}px, 0)`;
+    }
+
     const speed = this.options.speed;
     let scrollDist;
     let height = elHeight;
 
     if (speed < 0) {
-      scrollDist = speed * Math.max(elHeight, wSizes.height);
+      scrollDist = speed * Math.max(elHeight, viewportHeight);
     } else {
-      scrollDist = speed * (elHeight + wSizes.height);
+      scrollDist = speed * (elHeight + viewportHeight);
     }
 
     if (speed > 1) {
-      height = Math.abs(scrollDist - wSizes.height);
+      height = Math.abs(scrollDist - viewportHeight);
     } else if (speed < 0) {
       height = scrollDist / speed + Math.abs(scrollDist);
     } else {
-      height += Math.abs(wSizes.height - elHeight) * (1 - speed);
+      height += Math.abs(viewportHeight - elHeight) * (1 - speed);
     }
 
     scrollDist /= 2;
 
-    const marginTop = (wSizes.height - height) / 2;
+    const marginTop = (viewportHeight - height) / 2;
     this.scrollDistance = scrollDist;
 
     styles(this.image, {
@@ -183,55 +158,45 @@ class Domorallax extends Domodule {
       top: 0,
       pointerEvents: 'none',
       overflow: 'hidden',
-      position: this.options.position,
+      position: this.position,
       willChange: 'transform'
     });
   }
 
-  onScroll(force = false) {
+  onScroll() {
     if (!this.enabled) {
       return;
     }
 
-    const rect = this.el.getBoundingClientRect();
-    const { top, height } = rect;
-    this.elInViewPort = rect.bottom >= 0 &&
-      rect.right >= 0 &&
-      rect.top <= wSizes.height &&
-      rect.left <= wSizes.width;
-
-    // Stop if not in viewport
-    if (!force && !this.elInViewPort) {
+    const { top, height, bottom, left, right } = this.el.getBoundingClientRect();
+    if (!visibilityObserver && (bottom < 0 || right < 0 ||
+      top > window.innerHeight || left > window.innerWidth)) {
       return;
     }
 
-    const fromViewportCenter = 1 - 2 * (wSizes.height - top) / (wSizes.height + height);
+    const fromViewportCenter = 1 - 2 * (window.innerHeight - top) / (window.innerHeight + height);
     let y = (this.scrollDistance * fromViewportCenter);
 
-    if (this.options.position === 'absolute') {
+    if (this.position === 'absolute') {
       y -= top;
     }
 
-    this.image.style[transformProp] = `translate3d(0, ${y}px, 0)`;
-  }
-
-  onResize() {
-    this.checkEnabled();
+    this.image.style.transform = `translate3d(0, ${y}px, 0)`;
   }
 }
 
-// Control discovery to control rAF process
 export default function discover() {
-  const els = find('[data-module="Domorallax"]');
-
-  els.forEach(el => {
-    if (!el.dataset.moduleUid) {
-      instances.push(new Domorallax(el));
+  find('[data-module="Domorallax"]').forEach(el => {
+    if (el.dataset.moduleUid || !el.children.length) {
+      return;
     }
 
-    // Don't start the rAF cycle unless at least one
-    if (instances.length === 1) {
-      animate();
+    instances.set(el, new Domorallax(el));
+    if (visibilityObserver) {
+      visibilityObserver.observe(el);
+    }
+    if (sizeObserver) {
+      sizeObserver.observe(el);
     }
   });
 }
